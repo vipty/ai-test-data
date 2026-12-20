@@ -1,0 +1,34 @@
+name: Go CI
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - name: Check formatting
+        run: test -z "$(gofmt -l .)"
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test -race -cover ./...
+      - name: Build
+        run: go build ./...
+      - name: Build container
+        run: docker build -t ai-test-data:ci .
+      - name: Container smoke test
+        run: |
+          set -eu
+          docker run -d --name ai-test-data-ci -p 127.0.0.1:18080:8080 ai-test-data:ci
+          trap 'docker logs ai-test-data-ci; docker rm -f ai-test-data-ci' EXIT
+          curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:18080/healthz | grep -F '"status":"ok"'
+          curl --fail --silent --show-error http://127.0.0.1:18080/readyz | grep -F '"status":"ok"'
+          curl --fail --silent --show-error http://127.0.0.1:18080/ | grep -F 'Hello from cloud development'
